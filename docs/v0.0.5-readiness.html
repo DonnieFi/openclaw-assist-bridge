@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>v0.0.5 Release &amp; Rollout Readiness — openclaw-assist-bridge</title>
+<style>
+  body { font-family: system-ui, -apple-system, sans-serif; line-height: 1.5; max-width: 940px; margin: 2rem auto; padding: 0 1rem; color: #1f2328; background: #fff; }
+  h1 { font-size: 1.45rem; border-bottom: 1px solid #d0d7de; padding-bottom: 0.4rem; }
+  h2 { font-size: 1.1rem; margin-top: 1.4rem; color: #0969da; }
+  code, pre { background: #f6f8fa; border-radius: 4px; font-size: 0.88em; }
+  code { padding: 0.12rem 0.35rem; }
+  pre { padding: 0.7rem 0.9rem; overflow-x: auto; border: 1px solid #d0d7de; }
+  table { border-collapse: collapse; width: 100%; margin: 0.75rem 0; font-size: 0.91rem; }
+  th, td { border: 1px solid #d0d7de; padding: 0.45rem 0.6rem; text-align: left; vertical-align: top; }
+  th { background: #f6f8fa; }
+  .pass { color: #1a7f37; font-weight: 600; }
+  .note { background: #ddf4ff; border-left: 4px solid #0969da; padding: 0.6rem 0.9rem; margin: 0.9rem 0; font-size: 0.92rem; }
+  .warn { background: #fff8c5; border-left: 4px solid #bf8700; padding: 0.6rem 0.9rem; margin: 0.9rem 0; font-size: 0.92rem; }
+  ul, ol { padding-left: 1.35rem; }
+  li { margin: 0.25rem 0; }
+</style>
+</head>
+<body>
+<h1>v0.0.5 Release &amp; Rollout Readiness Report — <code>openclaw-assist-bridge</code></h1>
+
+<p>
+  <strong>Branch:</strong> <code>feat/caller-identity-and-keepalive</code> &nbsp;|&nbsp;
+  <strong>Base:</strong> <code>87f0461</code> (upstream <code>lordratner/openclaw-assist-bridge</code>, MIT preserved) &nbsp;|&nbsp;
+  <strong>Companion Target:</strong> <code>@donniefi/openclaw-home-assistant</code> <code>v0.0.5</code> &nbsp;|&nbsp;
+  <strong>Date:</strong> 2026-12-08
+</p>
+
+<div class="note">
+  <strong>Current State:</strong> Local worktree commits only (<code>&lt;bridge-checkout&gt;</code>).
+  Vendor checkout untouched. Live Home Assistant (<code>192.0.2.10</code>) has <strong>not</strong> been modified or restarted, and nothing has been pushed to GitHub, HACS, or ClawHub.
+</div>
+
+<h2>1. Audit &amp; Hardening Summary (<code>main..HEAD</code>)</h2>
+<table>
+  <thead>
+    <tr><th>Area</th><th>Changes &amp; Edge Cases Hardened</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Keepalive &amp; Replay</strong><br><code>client.py</code>, <code>test_keepalive.py</code></td>
+      <td>
+        Accepts <code>("running", "keepalive")</code> across <code>speech()</code>, <code>transcribe()</code>, <code>turn()</code>, and same-job replay while failing closed on unknown phases.
+        Verified: initial-frame <code>keepalive</code> captures <code>job_id</code> &amp; sequence cursor before drop (preventing <code>ConversationRequest</code> re-dispatch); <code>keepalive</code>-only EOF fails with <code>stream_interrupted</code> + <code>job_id</code> and cancels the job; replay drop after <code>keepalive</code> falls through cleanly to bounded <code>job_status()</code>; mid-segment TTS <code>keepalive</code> preserves audio framing.
+      </td>
+    </tr>
+    <tr>
+      <td><strong>Caller Identity &amp; Options</strong><br><code>caller.py</code>, <code>conversation.py</code>, <code>client.py</code>, <code>config_flow.py</code></td>
+      <td>
+        Authenticated HA users (<code>context.user_id</code>) forward automatically as <code>{"kind": "ha_user", "id": ...}</code>.
+        Non-empty malformed <code>ha_user</code> IDs fail closed to <code>None</code> without falling through to ambient room speaker-ID.
+        Speaker-ID sensor defaults to <code>""</code> (disabled for standalone users) and freshness window defaults to <code>15.0</code>s (<code>1–120</code>s), read live from <code>entry.options</code> without reload.
+        Case-insensitive rejection of <code>unknown</code>/<code>unavailable</code>/<code>none</code>, trailing newlines, unenforced/shadow readings, stale/future-skewed or non-finite timestamps, and out-of-bounds max-age.
+        <code>VoiceClient.turn(..., caller=...)</code> enforces transport-boundary <code>sanitize_caller()</code> (exact keys <code>{"kind", "id"}</code>, allowed kinds, defensive copy, raises <code>invalid_turn</code> before network I/O).
+      </td>
+    </tr>
+    <tr>
+      <td><strong>CA-Trust Reapply Script</strong><br><code>scripts/reapply-ha-caddy-trust.sh</code>, <code>docs/CA-TRUST.md</code></td>
+      <td>
+        Dry-run by default; requires explicit <code>--apply</code>.
+        Fails closed on missing/unreadable certs, private key material, corrupted OS or <code>certifi</code> bundles (even in dry-run), SHA-256 mismatch, conflicting or symlinked OS destinations, non-HTTPS <code>--verify-url</code>, and missing CLI option values.
+        Verifies both <code>OS_CA_DEST</code> and compiled <code>OS_BUNDLE</code> membership (re-runs <code>update-ca-certificates</code> if a Core update reset the bundle), creates unique timestamped backups under <code>/config/.cert-trust-backups/</code>, preserves all public roots, and never restarts HA automatically.
+      </td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>2. Exact Verification Results</h2>
+<table>
+  <thead>
+    <tr><th>Check</th><th>Result</th><th>Details</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Package Validator<br><code>scripts/validate_package.py</code></td>
+      <td class="pass">PASS</td>
+      <td><code>version: "0.0.5"</code>, <code>19</code> modules; passed <code>metadata</code>, <code>hacs-layout-and-metadata</code>, <code>syntax</code>, <code>flow-descriptions</code>, <code>entity-and-error-translations</code>, <code>reconfigure</code>, <code>no-vendor-dependencies</code>.</td>
+    </tr>
+    <tr>
+      <td>Focused Contract Suite<br><code>test_keepalive.py</code> (12) + <code>test_caller_identity.py</code> (66)</td>
+      <td class="pass">78 / 78 PASS</td>
+      <td>Deterministic socket-free suite covering keepalive routes/replay/EOF/mid-segment, <code>_resolve_caller</code> edge cases, option normalizers, and <code>VoiceClient.turn(..., caller=...)</code> serialization &amp; rejection.</td>
+    </tr>
+    <tr>
+      <td>Extended Offline Suite (7 HA-free modules)</td>
+      <td class="pass">120 / 120 PASS</td>
+      <td><code>test_keepalive.py</code>, <code>test_caller_identity.py</code>, <code>test_conversation_recovery.py</code>, <code>test_control_client.py</code>, <code>test_action_context.py</code>, <code>test_timing.py</code>, <code>test_observability.py</code>.</td>
+    </tr>
+    <tr>
+      <td>CA-Trust Script Syntax &amp; Synthetic Tests<br><code>bash -n</code> + isolated OpenSSL harness</td>
+      <td class="pass">11 / 11 PASS</td>
+      <td>Dry-run no-op, <code>--apply</code> install/backup/append, repeat idempotency, reset OS-bundle detection, conflicting dest fail-closed, dangling symlink fail-closed, corrupted <code>certifi</code> dry-run fail-closed, fingerprint mismatch, private-key rejection, non-HTTPS verify rejection, missing CLI arg exit 2.</td>
+    </tr>
+  </tbody>
+</table>
+
+<div class="warn">
+  <strong>Verification Scope Note:</strong> Offline Python checks ran on host Python <code>3.13.5</code> (<code>pytest 9.1.1</code>) using the bounded socket-free harness from <code>docs/ha-keepalive-fix.md</code> (<code>uuid.uuid7</code> shimmed on 3.13 only; production <code>client.py</code> retains stdlib <code>from uuid import uuid7</code> for HA Core Python <code>3.14.2+</code>, and <code>config_flow.py</code> uses standard HA <code>EntitySelector</code>/<code>NumberSelector</code> APIs). Full stock HA <code>2026.10.4</code> integration tests require an environment with <code>homeassistant</code> installed and Python <code>3.14.2+</code>.
+</div>
+
+<h2>3. Safe HA Rollout Plan (Tonight — Explicit Go-Ahead Required)</h2>
+<ol>
+  <li><strong>Pre-flight backup on HA host (<code>192.0.2.10</code>):</strong> Archive the live component directory before copying anything (keep existing config entry, pairing token, and entity IDs untouched):
+    <pre>tar -C /config/custom_components -czf /config/openclaw_voice-pre-0.0.5-$(date -u +%Y%m%dT%H%M%SZ).tgz openclaw_voice</pre>
+  </li>
+  <li><strong>Stage v0.0.5 component files:</strong> Replace <code>/config/custom_components/openclaw_voice/</code> cleanly from <code>&lt;bridge-checkout&gt;/custom_components/openclaw_voice/</code> (exclude <code>__pycache__</code> and <code>*.pyc</code>).</li>
+  <li><strong>Check LAN CA trust (dry-run first):</strong> Inside the HA Core container, run:
+    <pre>bash reapply-ha-caddy-trust.sh
+# Only if dry-run reports changes are needed (e.g. after an HA Core upgrade):
+bash reapply-ha-caddy-trust.sh --apply</pre>
+  </li>
+  <li><strong>Controlled HA Core restart:</strong> Restart Home Assistant Core once to load v0.0.5 Python modules (and refresh cached SSL contexts if CA trust changed). Confirm <code>openclaw_voice</code> loads cleanly with no errors in <code>home-assistant.log</code>.</li>
+  <li><strong>Enable Speaker-ID in Options (Sovereign Voice install only):</strong> Open <em>Settings &rarr; Devices &amp; services &rarr; OpenClaw Home Assistant &rarr; Configure</em>, set <strong>Optional speaker-ID sensor</strong> to <code>sensor.sovereign_voice_audio_last_speaker</code> and confirm <strong>Speaker-ID freshness window</strong> (<code>15</code>s). Changes apply live without another restart.</li>
+  <li><strong>Post-rollout smoke tests:</strong>
+    <ul>
+      <li>Verify an authenticated HA Assist chat turn sends <code>caller.kind = "ha_user"</code> and completes cleanly.</li>
+      <li>Verify a voice satellite turn with a fresh enforced speaker reading sends <code>caller.kind = "speaker"</code> (and falls back to guest when stale/shadow).</li>
+      <li>Verify a &gt;20s backend turn survives <code>keepalive</code> heartbeats without premature cancellation.</li>
+    </ul>
+  </li>
+</ol>
+
+<h2>4. Fast Rollback Steps</h2>
+<ol>
+  <li><strong>Restore integration code:</strong> Extract the pre-rollout backup archive over <code>/config/custom_components/openclaw_voice</code>:
+    <pre>rm -rf /config/custom_components/openclaw_voice &amp;&amp; tar -C /config/custom_components -xzf /config/openclaw_voice-pre-0.0.5-&lt;timestamp&gt;.tgz</pre>
+    Existing config entry, pairing credentials, and Assist pipeline entity IDs remain intact (extra options keys are harmlessly ignored if rolled back).
+  </li>
+  <li><strong>Restore CA bundles (only if <code>--apply</code> ran and caused an issue):</strong> Restore <code>certifi-cacert.pem</code> and <code>os-ca-certificates.crt</code> from <code>/config/.cert-trust-backups/&lt;timestamp&gt;/</code> and remove <code>/usr/local/share/ca-certificates/operator-provided public CA</code> followed by <code>update-ca-certificates</code>.</li>
+  <li><strong>Controlled HA Core restart:</strong> Restart Home Assistant Core and confirm the previous version loads cleanly.</li>
+</ol>
+</body>
+</html>

@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.venv/
+.cache/
+.pytest_cache/
+.env
+.env.*
+
+# Private Home Assistant state and pairing material
+.storage/
+secrets.yaml
+*.pem
+*.key
+*.log
+*.db*
